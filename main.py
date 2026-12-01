@@ -7,6 +7,7 @@ Záložka 4: úprava vzhledu (barvy, velikost písma)
 import json
 import math
 import os
+import sys
 import tkinter as tk
 from tkinter import ttk, colorchooser
 from tkinter import font as tkfont
@@ -48,7 +49,12 @@ PREDVOLBY = {
 
 
 # soubor s uloženým vzhledem (vedle programu)
-SOUBOR = os.path.join(os.path.dirname(os.path.abspath(__file__)), "vzhled.json")
+# (po sestavení do .exe se použije složka, kde leží samotné .exe)
+if getattr(sys, "frozen", False):
+    SLOZKA = os.path.dirname(sys.executable)
+else:
+    SLOZKA = os.path.dirname(os.path.abspath(__file__))
+SOUBOR = os.path.join(SLOZKA, "vzhled.json")
 
 
 class App(tk.Tk):
