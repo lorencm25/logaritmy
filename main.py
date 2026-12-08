@@ -9,6 +9,7 @@ import math
 import os
 import sys
 import tkinter as tk
+from fractions import Fraction
 from tkinter import ttk, colorchooser
 from tkinter import font as tkfont
 
@@ -36,6 +37,60 @@ def zaklad(text):
 
 def fmt(x):
     return str(int(round(x))) if abs(x - round(x)) < 1e-9 else f"{x:.6g}"
+
+
+def linearni(k, q):
+    """Zapíše výraz k·x + q (bez „+ -3“, „1x“ apod.)."""
+    if k == 0:
+        return fmt(q)
+    kx = {1: "x", -1: "-x"}.get(k, f"{fmt(k)}x")
+    if q == 0:
+        return kx
+    return f"{kx} {'+' if q > 0 else '-'} {fmt(abs(q))}"
+
+
+def postup_logaritmu(a, c):
+    """Postup výpočtu b = log_a(c) bez převodu na jiný základ."""
+    b = math.log(c) / math.log(a)
+    zapis = f"log_{fmt(a)}({fmt(c)})"
+    txt = f"{zapis} = b  ⇒  {fmt(a)}^b = {fmt(c)}\n"
+    zlomek = Fraction(b).limit_denominator(12)
+    if math.isclose(a ** float(zlomek), c, rel_tol=1e-12):
+        e = str(zlomek)
+        if zlomek < 0 or zlomek.denominator != 1:
+            e = f"({e})"
+        return (txt + f"{fmt(c)} = {fmt(a)}^{e}\n"
+                f"b = {zapis} = log_{fmt(a)}({fmt(a)}^{e}) = {zlomek}")
+    return txt + f"b = {zapis} ≈ {fmt(b)}"
+
+
+def res_obe_strany(a, k1, q1, k2, q2):
+    """Řeší log_a(k1·x + q1) = log_a(k2·x + q2)."""
+    leva, prava = linearni(k1, q1), linearni(k2, q2)
+    txt = (f"log_{fmt(a)}({leva}) = log_{fmt(a)}({prava})\n"
+           f"Stejný základ ⇒ rovnají se argumenty:\n"
+           f"{leva} = {prava}\n")
+    if k1 == k2:
+        if k1 == 0:
+            if q1 != q2:
+                return txt + "Rovnost neplatí – rovnice nemá řešení."
+            if q1 > 0:
+                return txt + "Platí vždy – řešením je každé x ∈ ℝ."
+            return txt + "Argument není kladný – rovnice nemá řešení."
+        if q1 != q2:
+            return txt + "x se odečte a zbude spor – rovnice nemá řešení."
+        return (txt + "Obě strany jsou stejné – řešením je každé x, "
+                f"pro které {leva} > 0:\n"
+                f"x {'>' if k1 > 0 else '<'} {fmt(-q1 / k1 + 0.0)}")
+    x = (q2 - q1) / (k1 - k2) + 0.0  # + 0.0 odstraní „-0“
+    arg1, arg2 = k1 * x + q1, k2 * x + q2
+    # tolerance, aby zaokrouhlovací chyba nevydávala nulu za kladné číslo
+    ok = min(arg1, arg2) > 1e-12 * max(1.0, abs(q1), abs(q2))
+    txt += (f"x = {fmt(x)}\n"
+            f"Zkouška: levý argument = {fmt(arg1)}, pravý = {fmt(arg2)}\n")
+    if ok:
+        return txt + "Oba argumenty > 0 ✓"
+    return txt + "Argument ≤ 0 ✗ (rovnice nemá řešení)"
 
 
 # předvolby vzhledu: název -> (pozadí okna, barva textu, pozadí polí a výsledků)
@@ -90,20 +145,23 @@ class App(tk.Tk):
     # ------------------------------------------------------------ záložka 1
     def build_rovnice(self):
         f = self.t1
-        ttk.Label(f, text="Rovnice:  log_a( k·x + q ) = b",
-                  font=("Segoe UI", 13, "bold")).pack(anchor="w")
-        ttk.Label(f, text="Vyber neznámou:").pack(anchor="w", pady=(10, 2))
+        self.nadpis1 = ttk.Label(f, font=("Segoe UI", 13, "bold"))
+        self.nadpis1.pack(anchor="w")
+        ttk.Label(f, text="Vyber neznámou:").pack(anchor="w", pady=(4, 0))
 
         self.neznama = tk.StringVar(value="x")
         r = ttk.Frame(f)
         r.pack(anchor="w")
-        for txt, val in (("x (argument)", "x"), ("a (základ)", "a"),
-                         ("b (výsledek)", "b")):
+        volby = (("x (argument)", "x"), ("a (základ)", "a"),
+                 ("b (výsledek)", "b"), ("x (log na obou stranách)", "xx"))
+        for i, (txt, val) in enumerate(volby):
             ttk.Radiobutton(r, text=txt, value=val, variable=self.neznama,
-                            command=self.prepni).pack(side="left", padx=(0, 14))
+                            command=self.prepni
+                            ).grid(row=i // 2, column=i % 2, sticky="w",
+                                   padx=(0, 14))
 
         self.pole = ttk.Frame(f)
-        self.pole.pack(anchor="w", pady=14)
+        self.pole.pack(anchor="w", pady=6)
         self.vars, self.radky = {}, {}
         popisy = {
             "a": "základ a:",
@@ -111,24 +169,35 @@ class App(tk.Tk):
             "q": "absolutní člen q:",
             "b": "výsledek b:",
             "c": "argument c (číslo v závorce):",
+            "k2": "pravá strana: k₂ (u x):",
+            "q2": "pravá strana: q₂:",
         }
         for i, (key, txt) in enumerate(popisy.items()):
             lab = ttk.Label(self.pole, text=txt, width=28)
             self.vars[key] = tk.StringVar()
             ent = ttk.Entry(self.pole, textvariable=self.vars[key], width=14)
-            lab.grid(row=i, column=0, sticky="w", pady=3)
-            ent.grid(row=i, column=1, pady=3)
+            lab.grid(row=i, column=0, sticky="w", pady=1)
+            ent.grid(row=i, column=1, pady=1)
             self.radky[key] = (lab, ent)
 
         ttk.Button(f, text="Vypočítat", command=self.pocitej_rovnici).pack(anchor="w")
         self.vysl1 = tk.Text(f, height=8, wrap="word", font=self.fnt_mono,
                              state="disabled", relief="flat", bg="#f4f4f4")
-        self.vysl1.pack(fill="both", expand=True, pady=(12, 0))
+        self.vysl1.pack(fill="both", expand=True, pady=(6, 0))
         self.texty.append(self.vysl1)
         self.prepni()
 
     def prepni(self):
-        pouzite = {"x": ["a", "k", "q", "b"],
+        obe = self.neznama.get() == "xx"
+        self.nadpis1.config(
+            text="log_a( k·x + q ) = log_a( k₂·x + q₂ )" if obe
+            else "Rovnice:  log_a( k·x + q ) = b")
+        self.radky["k"][0].config(
+            text="levá strana: k (u x):" if obe else "koeficient k (u x):")
+        self.radky["q"][0].config(
+            text="levá strana: q:" if obe else "absolutní člen q:")
+        pouzite = {"xx": ["a", "k", "q", "k2", "q2"],
+                   "x": ["a", "k", "q", "b"],
                    "a": ["c", "b"],
                    "b": ["a", "c"]}[self.neznama.get()]
         for key, (lab, ent) in self.radky.items():
@@ -152,11 +221,15 @@ class App(tk.Tk):
                 arg = a ** b
                 x = (arg - q) / k
                 ok = k * x + q > 0
-                txt = (f"log_{fmt(a)}({fmt(k)}x + {fmt(q)}) = {fmt(b)}\n"
-                       f"{fmt(k)}x + {fmt(q)} = {fmt(a)}^{fmt(b)} = {fmt(arg)}\n"
+                txt = (f"log_{fmt(a)}({linearni(k, q)}) = {fmt(b)}\n"
+                       f"{linearni(k, q)} = {fmt(a)}^{fmt(b)} = {fmt(arg)}\n"
                        f"x = {fmt(x)}\n\n"
                        f"Zkouška: argument = {fmt(k * x + q)} "
                        f"{'> 0 ✓' if ok else '≤ 0 ✗ (rovnice nemá řešení)'}")
+            elif u == "xx":
+                a = zaklad(v["a"])
+                txt = res_obe_strany(a, cislo(v["k"], "k"), cislo(v["q"], "q"),
+                                     cislo(v["k2"], "k₂"), cislo(v["q2"], "q₂"))
             elif u == "a":
                 c, b = cislo(v["c"], "c"), cislo(v["b"], "b")
                 if c <= 0:
@@ -172,9 +245,7 @@ class App(tk.Tk):
                 a, c = zaklad(v["a"]), cislo(v["c"], "c")
                 if c <= 0:
                     raise ValueError("Argument musí být kladný (c > 0).")
-                b = math.log(c) / math.log(a)
-                txt = (f"log_{fmt(a)}({fmt(c)}) = ln({fmt(c)}) / ln({fmt(a)})\n"
-                       f"b = {fmt(b)}")
+                txt = postup_logaritmu(a, c)
             self.vypis(self.vysl1, txt)
         except ValueError as e:
             self.vypis(self.vysl1, "Chyba: " + str(e))
